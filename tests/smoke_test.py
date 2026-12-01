@@ -1330,6 +1330,49 @@ def test_missing_5h_window_hides_its_gauge():
             assert_contains(out, "59%", f"7d gauge survives at {width}")
 
 
+def test_relax_tls_strict_is_opt_in():
+    # The usage fetch must only drop VERIFY_X509_STRICT when CQB_RELAX_TLS_STRICT=1.
+    payload = {
+        "model": {"display_name": "Opus"},
+        "context_window": {"used_percentage": 18, "context_window_size": 1000000},
+        "cost": {"total_cost_usd": 0, "total_duration_ms": 1000},
+    }
+    # Stubbed urlopen records whether the context it was given verifies strictly.
+    driver = (
+        "import json, runpy, ssl, sys, urllib.request\n"
+        "class Resp:\n"
+        "    def __enter__(self): return self\n"
+        "    def __exit__(self, *a): return False\n"
+        "    def read(self): return b'{}'\n"
+        "def fake(req, timeout=None, context=None):\n"
+        "    strict = bool(context.verify_flags & ssl.VERIFY_X509_STRICT)\n"
+        "    open(sys.argv[2], 'w').write(json.dumps({'strict': strict, 'verify': context.verify_mode == ssl.CERT_REQUIRED, 'host': context.check_hostname}))\n"
+        "    return Resp()\n"
+        "urllib.request.urlopen = fake\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        def strict_flag(relax):
+            seen = os.path.join(tmp, f"seen-{relax}.json")
+            env = {"CQB_CACHE_PATH": os.path.join(tmp, f"cache-{relax}.json"),
+                   "CLAUDE_CODE_OAUTH_TOKEN": "stub"}
+            if relax:
+                env["CQB_RELAX_TLS_STRICT"] = "1"
+            proc = run([sys.executable, "-c", driver, str(STATUSLINE_PY), seen],
+                       json.dumps(payload), extra_env=env)
+            assert_ok(proc, f"fetch with relax={relax}")
+            return json.loads(pathlib.Path(seen).read_text(encoding="utf-8"))
+
+        relaxed = strict_flag(True)
+        if relaxed["strict"]:
+            raise AssertionError("CQB_RELAX_TLS_STRICT=1 must clear VERIFY_X509_STRICT")
+        if not (relaxed["verify"] and relaxed["host"]):
+            raise AssertionError("relaxing strict mode must keep chain and hostname checks")
+        default = strict_flag(False)
+        if sys.version_info >= (3, 13) and not default["strict"]:
+            raise AssertionError("default fetch must keep VERIFY_X509_STRICT on Python 3.13+")
+
+
 def test_failed_fetch_backs_off():
     # Every render used to retry a failing fetch, which kept a 429 going.
     import time as _time
@@ -1411,6 +1454,7 @@ def main():
     test_countdown_sheds_before_a_quota_gauge()
     test_width_follows_the_real_terminal()
     test_missing_5h_window_hides_its_gauge()
+    test_relax_tls_strict_is_opt_in()
     test_failed_fetch_backs_off()
     test_site_install_tag_matches_release()
     print("smoke tests passed")

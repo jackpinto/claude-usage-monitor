@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `CQB_RELAX_TLS_STRICT=1` opts in to accepting TLS-inspection CAs without the `keyUsage` extension. Python 3.13+ enables `VERIFY_X509_STRICT` by default and rejects those certificates, so behind a proxy such as Netskope the usage fetch failed with `CERTIFICATE_VERIFY_FAILED` and the quota gauges stayed empty. The certificate chain and hostname are still verified
+
 ## v0.2.2
 
 ### Fixed

@@ -50,6 +50,10 @@ SHOW_COST = os.environ.get("CQB_COST", "0") == "1"
 SHOW_REMAINING = os.environ.get("CQB_REMAINING", "1") == "1"
 SHOW_BAR = os.environ.get("CQB_BAR", "1") == "1"
 SHOW_EMAIL = os.environ.get("CQB_EMAIL", "0") == "1"
+# Opt-in: TLS-inspection proxies (e.g. Netskope) often re-sign traffic with a CA that
+# lacks the keyUsage extension, which Python 3.13+ rejects under VERIFY_X509_STRICT.
+# Chain and hostname are still verified when this is on.
+RELAX_TLS_STRICT = os.environ.get("CQB_RELAX_TLS_STRICT", "0") == "1"
 # Width budget: an explicit CQB_MAX_WIDTH first, then the real terminal width
 # Claude Code exports as COLUMNS, then 80 for Claude Code older than v2.1.153,
 # which does not set it. COLUMNS is the only source available: our stdout is
@@ -336,7 +340,12 @@ def fetch_usage_sync():
                 "Content-Type": "application/json",
             },
         )
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        import ssl
+
+        ctx = ssl.create_default_context()
+        if RELAX_TLS_STRICT:
+            ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        with urllib.request.urlopen(req, timeout=5, context=ctx) as resp:
             data = json.loads(resp.read().decode())
 
         def parse_reset_minutes(iso_str):
