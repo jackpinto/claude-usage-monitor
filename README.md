@@ -164,6 +164,7 @@ Every segment is toggleable via environment variables. Set them in your shell pr
 | `CQB_PACE` | `0` | Show pacing indicator |
 | `CQB_COST` | `0` | Show session cost |
 | `CQB_REMAINING` | `1` | Show remaining % (fuel gauge) for all gauges; set `0` for used % |
+| `CQB_SEVEN_DAY` | `1` | Show the 7d quota gauge; set `0` to hide it |
 | `CQB_BAR` | `1` | Show visual progress bar next to 5h/7d quotas |
 | `CQB_EMAIL` | `0` | Show the logged-in account email (Anthropic OAuth logins only; blank for API-key logins) |
 | `CQB_RELAX_TLS_STRICT` | `0` | Accept TLS-inspection CAs that lack the `keyUsage` extension (Python 3.13+ rejects them by default, which leaves the quota gauges empty behind proxies such as Netskope). Chain and hostname are still verified |

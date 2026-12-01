@@ -1330,6 +1330,49 @@ def test_missing_5h_window_hides_its_gauge():
             assert_contains(out, "59%", f"7d gauge survives at {width}")
 
 
+def test_seven_day_gauge_can_be_hidden():
+    payload = {
+        "model": {"display_name": "Opus"},
+        "context_window": {"used_percentage": 18, "context_window_size": 1000000},
+        "cost": {"total_cost_usd": 0, "total_duration_ms": 1000},
+    }
+    import time as _time
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cache_file = os.path.join(tmp, "test-cache.json")
+        pathlib.Path(cache_file).write_text(json.dumps({
+            "five_hour_used": 30, "seven_day_used": 50,
+            "five_hour_reset_min": 120, "seven_day_reset_min": 4320,
+            "extra_enabled": False, "extra_used": 0, "extra_limit": 0,
+            "fetched_at": _time.time(),
+        }), encoding="utf-8")
+        env = {"CQB_CACHE_PATH": cache_file, "CQB_MAX_WIDTH": "120"}
+
+        def line2(extra, label):
+            proc = run([sys.executable, str(STATUSLINE_PY)], json.dumps(payload),
+                       extra_env={**env, **extra})
+            assert_ok(proc, label)
+            return proc.stdout.splitlines()[1]
+
+        out = line2({}, "7d on (default)")
+        assert_contains(out, "5h:", "default shows 5h")
+        assert_contains(out, "7d:", "default shows 7d")
+        out = line2({"CQB_SEVEN_DAY": "0"}, "7d off")
+        assert_contains(out, "5h:", "5h survives when 7d is hidden")
+        if "7d:" in out:
+            raise AssertionError(f"CQB_SEVEN_DAY=0 must hide the 7d gauge\n{out!r}")
+
+        # No cache yet: the placeholder must honour the toggle too.
+        # CLAUDE_CONFIG_DIR keeps the run away from the developer's real login.
+        missing = {"CQB_CACHE_PATH": os.path.join(tmp, "absent.json"),
+                   "CLAUDE_CONFIG_DIR": tmp}
+        proc = run([sys.executable, str(STATUSLINE_PY)], json.dumps(payload),
+                   extra_env={**missing, "CQB_SEVEN_DAY": "0"})
+        assert_ok(proc, "7d off, no cache")
+        if "7d:" in proc.stdout:
+            raise AssertionError(f"placeholder must hide 7d too\n{proc.stdout!r}")
+
+
 def test_relax_tls_strict_is_opt_in():
     # The usage fetch must only drop VERIFY_X509_STRICT when CQB_RELAX_TLS_STRICT=1.
     payload = {
@@ -1454,6 +1497,7 @@ def main():
     test_countdown_sheds_before_a_quota_gauge()
     test_width_follows_the_real_terminal()
     test_missing_5h_window_hides_its_gauge()
+    test_seven_day_gauge_can_be_hidden()
     test_relax_tls_strict_is_opt_in()
     test_failed_fetch_backs_off()
     test_site_install_tag_matches_release()

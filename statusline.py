@@ -50,6 +50,7 @@ SHOW_COST = os.environ.get("CQB_COST", "0") == "1"
 SHOW_REMAINING = os.environ.get("CQB_REMAINING", "1") == "1"
 SHOW_BAR = os.environ.get("CQB_BAR", "1") == "1"
 SHOW_EMAIL = os.environ.get("CQB_EMAIL", "0") == "1"
+SHOW_SEVEN_DAY = os.environ.get("CQB_SEVEN_DAY", "1") == "1"
 # Opt-in: TLS-inspection proxies (e.g. Netskope) often re-sign traffic with a CA that
 # lacks the keyUsage extension, which Python 3.13+ rejects under VERIFY_X509_STRICT.
 # Chain and hostname are still verified when this is on.
@@ -536,9 +537,11 @@ if usage:
     reset5 = format_reset(r5) if SHOW_RESET else ""
     reset7 = format_reset(r7) if SHOW_RESET else ""
 
-    shown = [(quota5, reset5, r5), (quota7, reset7, r7)]
-    if u5 is None:
-        shown = shown[1:]  # plan has no 5h window
+    shown = []
+    if u5 is not None:  # plans without a 5h window hide it
+        shown.append((quota5, reset5, r5))
+    if SHOW_SEVEN_DAY:
+        shown.append((quota7, reset7, r7))
     start = len(line2_segments)
     quota_at = tuple(range(start, start + len(shown)))
     for text, reset, _ in shown:
@@ -551,10 +554,12 @@ if usage:
 else:
     if not get_oauth_token():
         line2_segments.append((f"5h: {D}no token{N}", 1))
-        line2_segments.append((f"7d: {D}no token{N}", 1))
+        if SHOW_SEVEN_DAY:
+            line2_segments.append((f"7d: {D}no token{N}", 1))
     else:
         line2_segments.append((f"5h: {D}--{N}", 1))
-        line2_segments.append((f"7d: {D}--{N}", 1))
+        if SHOW_SEVEN_DAY:
+            line2_segments.append((f"7d: {D}--{N}", 1))
 
 # Cost
 if SHOW_COST and cost_usd > 0:
