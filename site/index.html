@@ -182,6 +182,7 @@
 <tr><td><code>CQB_COST</code></td><td><code>0</code></td><td>Show session cost</td></tr>
 <tr><td><code>CQB_REMAINING</code></td><td><code>1</code></td><td>Show remaining % (fuel gauge) for all gauges; set <code>0</code> for used %</td></tr>
 <tr><td><code>CQB_SEVEN_DAY</code></td><td><code>1</code></td><td>Show the 7d quota gauge; set <code>0</code> to hide it</td></tr>
+<tr><td><code>CQB_BILLING</code></td><td><code>0</code></td><td>Show monthly spend against your monthly limit as the last segment, e.g. <code>bill: ▱▱▱▱▱ 1% $7.98/$430</code>. Green below 70%, yellow 70-89%, red from 90%. Only appears when the account has a monthly limit</td></tr>
 <tr><td><code>CQB_BAR</code></td><td><code>1</code></td><td>Show visual progress bar next to 5h/7d quotas</td></tr>
 <tr><td><code>CQB_RELAX_TLS_STRICT</code></td><td><code>0</code></td><td>Accept TLS-inspection CAs that lack the <code>keyUsage</code> extension (Python 3.13+ rejects them by default, leaving the quota gauges empty behind proxies such as Netskope). Chain and hostname are still verified</td></tr>
 <tr><td><code>CQB_EMAIL</code></td><td><code>0</code></td><td>Show the logged-in account email (Anthropic OAuth logins only; blank for API-key logins)</td></tr>

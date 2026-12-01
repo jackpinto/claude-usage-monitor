@@ -51,6 +51,7 @@ SHOW_REMAINING = os.environ.get("CQB_REMAINING", "1") == "1"
 SHOW_BAR = os.environ.get("CQB_BAR", "1") == "1"
 SHOW_EMAIL = os.environ.get("CQB_EMAIL", "0") == "1"
 SHOW_SEVEN_DAY = os.environ.get("CQB_SEVEN_DAY", "1") == "1"
+SHOW_BILLING = os.environ.get("CQB_BILLING", "0") == "1"
 # Opt-in: TLS-inspection proxies (e.g. Netskope) often re-sign traffic with a CA that
 # lacks the keyUsage extension, which Python 3.13+ rejects under VERIFY_X509_STRICT.
 # Chain and hostname are still verified when this is on.
@@ -568,6 +569,28 @@ if SHOW_COST and cost_usd > 0:
 # Duration
 if SHOW_DURATION:
     line2_segments.append((f"{D}{format_duration(duration_ms)}{N}", 3))
+
+# Monthly spend against the account's monthly limit, as the last (far-right) segment.
+# The API reports extra_used / extra_limit in cents. Same thresholds as the quota gauges.
+if SHOW_BILLING and usage and usage.get("extra_enabled") and usage.get("extra_limit"):
+    try:
+        spent = float(usage["extra_used"] or 0) / 100.0
+        limit = float(usage["extra_limit"]) / 100.0
+        bill_pct = max(0, min(100, int(spent * 100 // limit)))
+        bill_color = color_pct(bill_pct)
+        bill_filled = gauge_blocks(bill_pct)
+        bill_bar = "\u25b0" * bill_filled + "\u25b1" * (5 - bill_filled)
+
+        def money(v):
+            return f"${v:,.0f}" if v == int(v) else f"${v:,.2f}"
+
+        line2_segments.append((
+            f"bill: {bill_color}{bill_bar}{N} {bill_color}{bill_pct}%{N} "
+            f"{D}{money(spent)}/{money(limit)}{N}",
+            2,
+        ))
+    except (ValueError, TypeError, ZeroDivisionError):
+        pass
 
 # Drop lowest-priority segments until line fits within MAX_WIDTH
 def build_line(segments):

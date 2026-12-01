@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `CQB_BILLING=1` shows monthly spend against the account's monthly limit as the last segment (`bill: ▱▱▱▱▱ 1% $7.98/$430`), coloured green below 70%, yellow from 70% and red from 90%. It reads the `extra_usage` values the usage API already returns, so there is no extra request, and it is hidden when the account has no monthly limit
 - `CQB_SEVEN_DAY=0` hides the 7d quota gauge, for plans where that window is empty or simply not wanted
 - `CQB_RELAX_TLS_STRICT=1` opts in to accepting TLS-inspection CAs without the `keyUsage` extension. Python 3.13+ enables `VERIFY_X509_STRICT` by default and rejects those certificates, so behind a proxy such as Netskope the usage fetch failed with `CERTIFICATE_VERIFY_FAILED` and the quota gauges stayed empty. The certificate chain and hostname are still verified
 

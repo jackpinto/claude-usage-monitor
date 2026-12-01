@@ -1330,6 +1330,62 @@ def test_missing_5h_window_hides_its_gauge():
             assert_contains(out, "59%", f"7d gauge survives at {width}")
 
 
+def test_bill_segment_shows_monthly_spend():
+    import re
+    import time as _time
+
+    payload = {
+        "model": {"display_name": "Opus"},
+        "context_window": {"used_percentage": 18, "context_window_size": 1000000},
+        "cost": {"total_cost_usd": 0, "total_duration_ms": 120000},
+    }
+    ansi_re = re.compile(r"\033\[[0-9;]*m")
+    green, yellow, red = "\033[32m", "\033[33m", "\033[31m"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        def line2(used, limit, enabled=True, extra=None):
+            cache_file = os.path.join(tmp, "test-cache.json")
+            pathlib.Path(cache_file).write_text(json.dumps({
+                "five_hour_used": None, "seven_day_used": None,
+                "five_hour_reset_min": None, "seven_day_reset_min": None,
+                "extra_enabled": enabled, "extra_used": used, "extra_limit": limit,
+                "fetched_at": _time.time(),
+            }), encoding="utf-8")
+            env = {"CQB_CACHE_PATH": cache_file, "CQB_MAX_WIDTH": "120",
+                   "CQB_DURATION": "1", **(extra or {})}
+            proc = run([sys.executable, str(STATUSLINE_PY)], json.dumps(payload), extra_env=env)
+            assert_ok(proc, f"bill {used}/{limit}")
+            return proc.stdout.splitlines()[1]
+
+        # Off by default.
+        if "bill:" in line2(798, 43000):
+            raise AssertionError("bill segment must be opt-in")
+
+        on = {"CQB_BILLING": "1"}
+        out = line2(798, 43000, extra=on)
+        clean = ansi_re.sub("", out)
+        assert_contains(clean, "bill: \u25b1\u25b1\u25b1\u25b1\u25b1 1% $7.98/$430", "bill text (cents -> dollars)")
+        if not clean.endswith("$7.98/$430"):
+            raise AssertionError(f"bill must be the far-right segment\n{clean!r}")
+        if "2m0s" not in clean or clean.index("2m0s") > clean.index("bill:"):
+            raise AssertionError(f"bill must come after the duration\n{clean!r}")
+
+        # Thresholds follow the quota gauges: <70 green, 70-89 yellow, >=90 red.
+        for used, color, pct in ((15000, green, "34%"), (31000, yellow, "72%"),
+                                 (40000, red, "93%"), (43000, red, "100%")):
+            out = line2(used, 43000, extra=on)
+            segment = out[out.index("bill:"):]
+            if color not in segment.split("bill: ", 1)[1][:8]:
+                raise AssertionError(f"{used}: expected {color!r} gauge\n{segment!r}")
+            assert_contains(ansi_re.sub("", segment), pct, f"bill percent at {used}")
+
+        # Spend above the limit clamps, and no limit hides the segment.
+        assert_contains(ansi_re.sub("", line2(50000, 43000, extra=on)), "100%", "overspend clamps")
+        for hidden in (line2(0, 0, extra=on), line2(798, 43000, enabled=False, extra=on)):
+            if "bill:" in hidden:
+                raise AssertionError(f"no monthly limit must hide the bill segment\n{hidden!r}")
+
+
 def test_seven_day_gauge_can_be_hidden():
     payload = {
         "model": {"display_name": "Opus"},
@@ -1497,6 +1553,7 @@ def main():
     test_countdown_sheds_before_a_quota_gauge()
     test_width_follows_the_real_terminal()
     test_missing_5h_window_hides_its_gauge()
+    test_bill_segment_shows_monthly_spend()
     test_seven_day_gauge_can_be_hidden()
     test_relax_tls_strict_is_opt_in()
     test_failed_fetch_backs_off()
