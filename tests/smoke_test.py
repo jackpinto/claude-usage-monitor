@@ -1361,7 +1361,8 @@ def test_bill_segment_shows_monthly_spend():
         if "bill:" in line2(798, 43000):
             raise AssertionError("bill segment must be opt-in")
 
-        on = {"CQB_BILLING": "1"}
+        # The month-end forecast has its own test; keep this one on the gauge.
+        on = {"CQB_BILLING": "1", "CQB_BILL_FORECAST": "0"}
         out = line2(798, 43000, extra=on)
         clean = ansi_re.sub("", out)
         assert_contains(clean, "bill: \u25b1\u25b1\u25b1\u25b1\u25b1 1% $7.98/$430", "bill text (cents -> dollars)")
@@ -1413,6 +1414,72 @@ def test_effort_level_shows_next_to_the_model():
     ):
         if "\u25cf" in line1(payload, extra):
             raise AssertionError(f"{label} must hide the effort level")
+
+
+def test_bill_forecast_projects_month_end_spend():
+    import re
+    import time as _time
+
+    payload = {
+        "model": {"display_name": "Opus"},
+        "context_window": {"used_percentage": 18, "context_window_size": 1000000},
+        "cost": {"total_cost_usd": 0, "total_duration_ms": 1000},
+    }
+    ansi_re = re.compile(r"\033\[[0-9;]*m")
+    green, yellow, red = "\033[32m", "\033[33m", "\033[31m"
+    # Freezes the clock the forecast reads, so the projection is exact.
+    driver = (
+        "import datetime, runpy, sys\n"
+        "class Fixed(datetime.datetime):\n"
+        "    @classmethod\n"
+        "    def now(cls, tz=None): return cls(*map(int, sys.argv[2].split(',')))\n"
+        "datetime.datetime = Fixed\n"
+        "runpy.run_path(sys.argv[1], run_name='__main__')\n"
+    )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        def forecast(spent_cents, now="2026,12,17,12,0", extra=None):
+            cache_file = os.path.join(tmp, "test-cache.json")
+            pathlib.Path(cache_file).write_text(json.dumps({
+                "five_hour_used": None, "seven_day_used": None,
+                "five_hour_reset_min": None, "seven_day_reset_min": None,
+                "extra_enabled": True, "extra_used": spent_cents, "extra_limit": 43000,
+                "fetched_at": _time.time(),
+            }), encoding="utf-8")
+            env = {"CQB_CACHE_PATH": cache_file, "CQB_MAX_WIDTH": "160",
+                   "CQB_BILLING": "1", **(extra or {})}
+            proc = run([sys.executable, "-c", driver, str(STATUSLINE_PY), now],
+                       json.dumps(payload), extra_env=env)
+            assert_ok(proc, f"forecast {spent_cents}")
+            line = proc.stdout.splitlines()[1]
+            segment = line[line.index("bill:"):]
+            return segment.split("/$430", 1)[1]
+
+        # Dec 17 12:00 is 16.5 of 31 days; defaults are 80% / 99% of the $430 limit.
+        for cents, color, text in (
+            (15000, yellow, "\u2192$282"),               # under-used
+            (20000, green, "\u2192$376"),                # on track
+            (22781, red, "\u2192$428"),                  # red, but the limit holds this month
+            (30000, red, "\u2192$564 (out in 7d)"),      # $130 left at $18.18/day
+            (43000, red, "\u2192$808 out"),              # limit already reached
+        ):
+            out = forecast(cents)
+            if f"{color}\u2192" not in out:
+                raise AssertionError(f"{cents}: expected {color!r}\n{out!r}")
+            clean = ansi_re.sub("", out).strip()
+            if clean != text:
+                raise AssertionError(f"{cents}: expected {text!r}, got {clean!r}")
+
+        # Dollar thresholds override the defaults.
+        out = forecast(18600, extra={"CQB_BILL_FORECAST_UNDER": "350", "CQB_BILL_FORECAST_OVER": "425"})
+        if f"{yellow}\u2192$349" not in out:
+            raise AssertionError(f"$349 under a $350 floor must be yellow\n{out!r}")
+
+        # The first hours of a month count as one day instead of extrapolating.
+        assert_contains(ansi_re.sub("", forecast(1000, now="2026,12,1,6,0")), "\u2192$310", "first-day floor")
+
+        if "\u2192" in forecast(20000, extra={"CQB_BILL_FORECAST": "0"}):
+            raise AssertionError("CQB_BILL_FORECAST=0 must hide the forecast")
 
 
 def test_seven_day_gauge_can_be_hidden():
@@ -1583,6 +1650,7 @@ def main():
     test_width_follows_the_real_terminal()
     test_missing_5h_window_hides_its_gauge()
     test_bill_segment_shows_monthly_spend()
+    test_bill_forecast_projects_month_end_spend()
     test_effort_level_shows_next_to_the_model()
     test_seven_day_gauge_can_be_hidden()
     test_relax_tls_strict_is_opt_in()

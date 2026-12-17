@@ -166,6 +166,9 @@ Every segment is toggleable via environment variables. Set them in your shell pr
 | `CQB_REMAINING` | `1` | Show remaining % (fuel gauge) for all gauges; set `0` for used % |
 | `CQB_SEVEN_DAY` | `1` | Show the 7d quota gauge; set `0` to hide it |
 | `CQB_BILLING` | `0` | Show monthly spend against your monthly limit as the last segment, e.g. `bill: ▱▱▱▱▱ 1% $7.98/$430`. Green below 70%, yellow 70-89%, red from 90%. Only appears when the account has a monthly limit |
+| `CQB_BILL_FORECAST` | `1` | With `CQB_BILLING=1`, add the projected month-end spend at your average daily pace since the 1st, e.g. `$186/$430 →$350`. Yellow when it lands under `CQB_BILL_FORECAST_UNDER`, green on track, red from `CQB_BILL_FORECAST_OVER`; red also shows when the limit will be reached if that is before the month resets, e.g. `→$565 (out in 7d)` |
+| `CQB_BILL_FORECAST_UNDER` | 80% of the limit | Projection in dollars below which the forecast turns yellow (budget under-used) |
+| `CQB_BILL_FORECAST_OVER` | 99% of the limit | Projection in dollars from which the forecast turns red |
 | `CQB_BAR` | `1` | Show visual progress bar next to 5h/7d quotas |
 | `CQB_EFFORT` | `1` | Show the session's effort level next to the model, e.g. `◆ Opus ● high` (dim for low, green medium, yellow high, red xhigh/max). Hidden when Claude Code does not send it |
 | `CQB_EMAIL` | `0` | Show the logged-in account email (Anthropic OAuth logins only; blank for API-key logins) |

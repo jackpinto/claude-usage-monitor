@@ -53,6 +53,22 @@ SHOW_EMAIL = os.environ.get("CQB_EMAIL", "0") == "1"
 SHOW_EFFORT = os.environ.get("CQB_EFFORT", "1") == "1"
 SHOW_SEVEN_DAY = os.environ.get("CQB_SEVEN_DAY", "1") == "1"
 SHOW_BILLING = os.environ.get("CQB_BILLING", "0") == "1"
+SHOW_BILL_FORECAST = os.environ.get("CQB_BILL_FORECAST", "1") == "1"
+
+
+def _env_dollars(name):
+    """A positive dollar amount from the environment, or None to use the default."""
+    try:
+        value = float(os.environ.get(name, ""))
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+# Month-end projection thresholds in dollars. Unset, they follow the monthly limit:
+# yellow below 80% of it (budget under-used), red from 99% (on course to hit it).
+BILL_FORECAST_UNDER = _env_dollars("CQB_BILL_FORECAST_UNDER")
+BILL_FORECAST_OVER = _env_dollars("CQB_BILL_FORECAST_OVER")
 # Opt-in: TLS-inspection proxies (e.g. Netskope) often re-sign traffic with a CA that
 # lacks the keyUsage extension, which Python 3.13+ rejects under VERIFY_X509_STRICT.
 # Chain and hostname are still verified when this is on.
@@ -583,6 +599,43 @@ if SHOW_COST and cost_usd > 0:
 if SHOW_DURATION:
     line2_segments.append((f"{D}{format_duration(duration_ms)}{N}", 3))
 
+def bill_forecast(spent, limit, money, now=None):
+    """Projected month-end spend at the average daily pace since the 1st.
+
+    The bill resets on the first of each calendar month. Elapsed time is floored
+    at one day so the first hours of a month do not extrapolate wildly. Coloured
+    yellow when the budget looks under-used, green on track, red when it will hit
+    the limit; red also says how many days are left before the limit is reached,
+    when that happens before the month resets.
+    """
+    from datetime import datetime
+
+    now = now or datetime.now()
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if start.month == 12:
+        end = start.replace(year=start.year + 1, month=1)
+    else:
+        end = start.replace(month=start.month + 1)
+    month_days = (end - start).total_seconds() / 86400
+    elapsed = (now - start).total_seconds() / 86400
+    rate = spent / max(1.0, elapsed)
+    projected = round(rate * month_days)  # colour the number that is shown
+
+    under = BILL_FORECAST_UNDER or limit * 0.80
+    over = BILL_FORECAST_OVER or limit * 0.99
+    color = R if projected >= over else (Y if projected < under else G)
+    text = f" {color}\u2192{money(projected)}{N}"
+    if color != R:
+        return text
+    if spent >= limit:
+        return text + f" {R}out{N}"
+    if rate > 0:
+        runout = (limit - spent) / rate
+        if runout < month_days - elapsed:
+            return text + f" {R}(out in {'<1' if runout < 1 else int(runout)}d){N}"
+    return text
+
+
 # Monthly spend against the account's monthly limit, as the last (far-right) segment.
 # The API reports extra_used / extra_limit in cents. Same thresholds as the quota gauges.
 if SHOW_BILLING and usage and usage.get("extra_enabled") and usage.get("extra_limit"):
@@ -597,9 +650,10 @@ if SHOW_BILLING and usage and usage.get("extra_enabled") and usage.get("extra_li
         def money(v):
             return f"${v:,.0f}" if v == int(v) else f"${v:,.2f}"
 
+        forecast = bill_forecast(spent, limit, money) if SHOW_BILL_FORECAST else ""
         line2_segments.append((
             f"bill: {bill_color}{bill_bar}{N} {bill_color}{bill_pct}%{N} "
-            f"{D}{money(spent)}/{money(limit)}{N}",
+            f"{D}{money(spent)}/{money(limit)}{N}{forecast}",
             2,
         ))
     except (ValueError, TypeError, ZeroDivisionError):
