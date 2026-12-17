@@ -50,6 +50,7 @@ SHOW_COST = os.environ.get("CQB_COST", "0") == "1"
 SHOW_REMAINING = os.environ.get("CQB_REMAINING", "1") == "1"
 SHOW_BAR = os.environ.get("CQB_BAR", "1") == "1"
 SHOW_EMAIL = os.environ.get("CQB_EMAIL", "0") == "1"
+SHOW_EFFORT = os.environ.get("CQB_EFFORT", "1") == "1"
 SHOW_SEVEN_DAY = os.environ.get("CQB_SEVEN_DAY", "1") == "1"
 SHOW_BILLING = os.environ.get("CQB_BILLING", "0") == "1"
 # Opt-in: TLS-inspection proxies (e.g. Netskope) often re-sign traffic with a CA that
@@ -113,6 +114,14 @@ def color_pct(used_pct):
 model = "Opus"
 try:
     model = d["model"]["display_name"]
+except (KeyError, TypeError):
+    pass
+
+# Claude Code sends the session's live effort level as {"effort": {"level": "medium"}},
+# so it follows /effort changes rather than the effortLevel saved in settings.json.
+effort = ""
+try:
+    effort = str(d["effort"]["level"] or "")
 except (KeyError, TypeError):
     pass
 
@@ -494,6 +503,10 @@ else:
 
 # Line 1: model, project, branch
 line1_parts = [f"{C}{DIAMOND} {model}{N}"]
+
+if SHOW_EFFORT and effort:
+    effort_color = {"low": D, "medium": G, "high": Y, "xhigh": R, "max": R}.get(effort, "")
+    line1_parts[0] += f" {effort_color}\u25cf {effort}{N}"
 
 if proj_name:
     loc = f"{proj_name}/{branch}" if (branch and SHOW_BRANCH) else proj_name

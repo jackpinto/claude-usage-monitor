@@ -1386,6 +1386,35 @@ def test_bill_segment_shows_monthly_spend():
                 raise AssertionError(f"no monthly limit must hide the bill segment\n{hidden!r}")
 
 
+def test_effort_level_shows_next_to_the_model():
+    import re
+
+    ansi_re = re.compile(r"\033\[[0-9;]*m")
+    base = {
+        "model": {"display_name": "Opus"},
+        "context_window": {"used_percentage": 18, "context_window_size": 1000000},
+        "cost": {"total_cost_usd": 0, "total_duration_ms": 1000},
+    }
+
+    def line1(payload, extra=None):
+        proc = run([sys.executable, str(STATUSLINE_PY)], json.dumps(payload), extra_env=extra)
+        assert_ok(proc, "effort line")
+        return proc.stdout.splitlines()[0]
+
+    out = line1({**base, "effort": {"level": "high"}})
+    assert_contains(ansi_re.sub("", out), "Opus \u25cf high", "effort after the model")
+    if "\033[33m\u25cf high" not in out:
+        raise AssertionError(f"high effort must be yellow\n{out!r}")
+
+    for payload, extra, label in (
+        ({**base, "effort": {"level": "high"}}, {"CQB_EFFORT": "0"}, "CQB_EFFORT=0"),
+        (base, None, "no effort field"),
+        ({**base, "effort": None}, None, "null effort"),
+    ):
+        if "\u25cf" in line1(payload, extra):
+            raise AssertionError(f"{label} must hide the effort level")
+
+
 def test_seven_day_gauge_can_be_hidden():
     payload = {
         "model": {"display_name": "Opus"},
@@ -1554,6 +1583,7 @@ def main():
     test_width_follows_the_real_terminal()
     test_missing_5h_window_hides_its_gauge()
     test_bill_segment_shows_monthly_spend()
+    test_effort_level_shows_next_to_the_model()
     test_seven_day_gauge_can_be_hidden()
     test_relax_tls_strict_is_opt_in()
     test_failed_fetch_backs_off()
